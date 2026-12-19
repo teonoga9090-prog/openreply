@@ -380,6 +380,41 @@ function toWebUrlButtons(buttons: LinkButton[]) {
 }
 
 /**
+ * Picture card for link DMs. With DM_CARD_IMAGE_URL set, a two-line message
+ * (first line = title, rest = subtitle, 80 characters each at most) goes out
+ * as a card with that picture. Anything else keeps the plain button template.
+ */
+function linkTemplatePayload(text: string, buttons: LinkButton[]) {
+  const imageUrl = process.env.DM_CARD_IMAGE_URL;
+  const [title = "", ...rest] = text.split("\n");
+  const subtitle = rest.join(" ").trim();
+  if (
+    imageUrl &&
+    title.trim() &&
+    subtitle &&
+    title.trim().length <= 80 &&
+    subtitle.length <= 80
+  ) {
+    return {
+      template_type: "generic",
+      elements: [
+        {
+          title: title.trim(),
+          subtitle,
+          image_url: imageUrl,
+          buttons: toWebUrlButtons(buttons),
+        },
+      ],
+    };
+  }
+  return {
+    template_type: "button",
+    text: text.slice(0, 640),
+    buttons: toWebUrlButtons(buttons),
+  };
+}
+
+/**
  * Send a private reply to a comment as a button template with up to 3 web_url
  * buttons — the reveal message plus tappable link buttons (for campaigns with
  * no opening DM, where the reveal is delivered straight to the comment).
@@ -405,11 +440,7 @@ export async function sendPrivateReplyWithLinkButton(
         message: {
           attachment: {
             type: "template",
-            payload: {
-              template_type: "button",
-              text: text.slice(0, 640),
-              buttons: toWebUrlButtons(buttons),
-            },
+            payload: linkTemplatePayload(text, buttons),
           },
         },
       }),
@@ -473,11 +504,7 @@ export async function sendDirectMessageWithLinkButton(
         message: {
           attachment: {
             type: "template",
-            payload: {
-              template_type: "button",
-              text: text.slice(0, 640),
-              buttons: toWebUrlButtons(buttons),
-            },
+            payload: linkTemplatePayload(text, buttons),
           },
         },
       }),
@@ -970,7 +997,7 @@ export async function subscribeInstagramAccountToWebhooks(
         Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify({
-        subscribed_fields: ["comments", "messages"],
+        subscribed_fields: ["comments", "messages", "messaging_postbacks"],
       }),
     }
   );
