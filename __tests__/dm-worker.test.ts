@@ -2167,3 +2167,47 @@ it("retains the public reply claim if sending succeeded but its log write failed
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
 });
+
+describe("discount code button", () => {
+  const withLink = {
+    ...mockAutomation,
+    linkButtonLabel: "Show me",
+    trackedLinks: [
+      { slug: "abc", label: null, destinationUrl: "https://shop.test" },
+    ],
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("adds the code button to the link DM only when configured", async () => {
+    mockPrisma.automation.findFirst.mockResolvedValue(withLink);
+    await getProcessor()(createMockPostbackJob());
+    expect(mockSendDirectMessageWithLinkButton.mock.calls[0][4]).toHaveLength(1);
+
+    vi.stubEnv("DM_CODE_MESSAGE", "Your code: X");
+    vi.stubEnv("DM_CODE_BUTTON", "Send me the code");
+    await getProcessor()(createMockPostbackJob());
+    expect(mockSendDirectMessageWithLinkButton.mock.calls[1][4][1]).toMatchObject(
+      { title: "Send me the code", payload: "code:auto_789" }
+    );
+  });
+
+  it("answers the code tap with the code and the campaign link", async () => {
+    vi.stubEnv("DM_CODE_MESSAGE", "Your code: X");
+    vi.stubEnv("DM_CODE_LINK_LABEL", "Go to the website");
+    mockPrisma.automation.findFirst.mockResolvedValue(withLink);
+    await getProcessor()(
+      createMockPostbackJob({
+        instagramAccountId: "ig_456",
+        userId: "commenter_999",
+        payload: "code:auto_789",
+        mid: "tap-1",
+      })
+    );
+    expect(mockSendDirectMessageWithLinkButton).toHaveBeenCalledTimes(1);
+    const call = mockSendDirectMessageWithLinkButton.mock.calls[0];
+    expect(call[3]).toBe("Your code: X");
+    expect(call[4]).toHaveLength(1);
+    expect(call[4][0].title).toBe("Go to the website");
+    expect(call[4][0].url).toContain("/r/abc");
+  });
+});

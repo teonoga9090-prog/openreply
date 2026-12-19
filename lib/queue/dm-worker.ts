@@ -211,6 +211,7 @@ function buildInlineLinkFallback(
 }
 
 type RevealAutomation = {
+  id: string;
   dmMessage: string;
   linkButtonLabel: string | null;
   trackedLinks: WorkerTrackedLink[];
@@ -222,6 +223,19 @@ type RevealAutomation = {
  * button-tap (postback) path and the DM keyword-trigger path — both already
  * have an open conversation with the user, so neither uses a private reply.
  */
+/**
+ * Optional discount-code button on the link DM. With DM_CODE_MESSAGE set, the
+ * DM gets a button whose tap sends that message together with the campaign's
+ * link, so people read the code in the chat and type it in themselves.
+ */
+function discountCodeButton(
+  automationId: string
+): { title: string; url: string; payload: string }[] {
+  if (!process.env.DM_CODE_MESSAGE?.trim()) return [];
+  const title = process.env.DM_CODE_BUTTON?.trim() || "Send me the code";
+  return [{ title, url: "", payload: `code:${automationId}` }];
+}
+
 async function sendRevealDirectMessage({
   accessToken,
   automation,
@@ -268,7 +282,10 @@ async function sendRevealDirectMessage({
       instagramAccountId: automation.instagramAccount.instagramId,
       userId: userId,
       text: bodyText,
-      buttons: buttons,
+      buttons:
+        accessToken.provider === "META"
+          ? [...buttons.slice(0, 2), ...discountCodeButton(automation.id)]
+          : buttons,
     });
   } catch (buttonError) {
     // A closed messaging window rejects the text retry too, so don't let it
@@ -1068,11 +1085,13 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   const { instagramAccountId, userId, payload, fallback } = job.data;
 
   const isFollowCheck = payload.startsWith("followcheck:");
-  if (!isFollowCheck && !payload.startsWith("reveal:")) return;
+  const isCodeRequest = payload.startsWith("code:");
+  if (!isFollowCheck && !isCodeRequest && !payload.startsWith("reveal:"))
+    return;
   // The opening DM's button appends ":open" to the payload; the follow
   // prompt's button does not. Automation ids are cuids and contain no colon.
   const [automationId, marker] = payload
-    .slice(isFollowCheck ? "followcheck:".length : "reveal:".length)
+    .slice(payload.indexOf(":") + 1)
     .split(":");
   const fromOpeningDm = marker === "open";
 
@@ -1141,6 +1160,28 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
       job.data.mid ?? job.id ?? payload,
     ]))
     .digest("hex");
+
+  if (isCodeRequest) {
+    const text = process.env.DM_CODE_MESSAGE?.trim();
+    if (!text) return;
+    await sendPostbackOnce({
+      operationId,
+      send: () =>
+        sendDirectMessageWithLinkButton({
+          context: accessToken,
+          instagramAccountId,
+          userId,
+          text,
+          buttons: buildLinkButtons(
+            automation.trackedLinks.slice(0, 1),
+            process.env.DM_CODE_LINK_LABEL?.trim() ||
+              automation.linkButtonLabel,
+            hashRecipientId(userId)
+          ),
+        }),
+    });
+    return;
+  }
 
   // Follow-gate: before revealing the link, verify the user follows. On a
   // `followcheck:` tap a non-follower gets the prompt again (no quota spent);

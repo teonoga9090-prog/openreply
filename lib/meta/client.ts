@@ -371,12 +371,18 @@ export async function getUserUsername(
 export interface LinkButton {
   title: string;
   url: string;
+  /** When set, the button is a postback carrying this instead of a link. */
+  payload?: string;
 }
 
 function toWebUrlButtons(buttons: LinkButton[]) {
   return buttons
     .slice(0, 3)
-    .map((b) => ({ type: "web_url", url: b.url, title: b.title.slice(0, 20) }));
+    .map((b) =>
+      b.payload
+        ? { type: "postback", title: b.title.slice(0, 20), payload: b.payload }
+        : { type: "web_url", url: b.url, title: b.title.slice(0, 20) }
+    );
 }
 
 /**
